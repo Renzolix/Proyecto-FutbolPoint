@@ -1,0 +1,225 @@
+// ============================================================================
+// MÓDULO 1: GESTIÓN CENTRALIZADA DE CLIENTES (RF-02 | Doc 2.1)
+// ============================================================================
+PROCESO RegistrarCliente (dni, nombre, telefono, email)
+    // 1. Validar que el teléfono sea válido para notificaciones (Regla Doc 2.1)
+    SI NO EsTelefonoValido(telefono) ENTONCES
+        ESCRIBIR "ERROR: Debe ingresar un número de teléfono válido para notificaciones."
+        RETORNAR NULO
+    FIN SI
+
+    // 2. Verificar si el cliente recurrente ya existe por DNI (RF-02)
+    clienteExistente <- BuscarClientePorDni(dni)
+    SI clienteExistente <> NULO ENTONCES
+        ESCRIBIR "Aviso: Cliente recurrente identificado (ID: " + clienteExistente.idCliente + " - " + clienteExistente.nombre + ")."
+        RETORNAR clienteExistente
+    FIN SI
+
+    // 3. Guardar nuevo cliente en la base de datos
+    nuevoCliente <- GuardarCliente(dni, nombre, telefono, email)
+    ESCRIBIR "Cliente registrado con éxito. ID: " + nuevoCliente.idCliente
+    RETORNAR nuevoCliente
+FIN PROCESO
+
+// ============================================================================
+// MÓDULO 2: CU-01 REGISTRAR RESERVA DE CANCHA (RF-01, RF-03 | Doc 3.1, 3.2)
+// ============================================================================
+PROCESO RegistrarReserva (idCliente, idCancha, fecha, hora, montoSeña)
+    // 1. Validar que el cliente exista y que el horario esté dentro de la grilla (14:00 a 23:00 hs)
+    cliente <- ObtenerClientePorId(idCliente)
+    SI cliente = NULO ENTONCES
+        ESCRIBIR "ERROR: El cliente indicado no existe."
+        RETORNAR Falso
+    FIN SI
+
+    SI NO EsHorarioValidoGrilla(hora) ENTONCES
+        ESCRIBIR "ERROR: El horario debe estar comprendido en la grilla de 14:00 a 00:00 hs."
+        RETORNAR Falso
+    FIN SI
+
+    // 2. Validar disponibilidad de la cancha (RF-01)
+    disponible <- VerificarDisponibilidad(idCancha, fecha, hora)
+    SI NOT disponible ENTONCES
+        ESCRIBIR "ERROR: La cancha elegida se encuentra ocupada en ese horario."
+        RETORNAR Falso
+    FIN SI
+
+    // 3. Obtener tarifa y calcular seña mínima (50%) (RF-03)
+    precioCancha <- ObtenerPrecioCancha(idCancha)
+    SI precioCancha <= 0 ENTONCES
+        ESCRIBIR "ERROR: La cancha seleccionada no existe."
+        RETORNAR Falso
+    FIN SI
+    señaMinima <- precioCancha * 0.50
+
+    // 4. Determinar el estado inicial según el pago realizado
+    SI montoSeña >= señaMinima ENTONCES
+        estadoInicial <- "CONFIRMADA"
+    SINO
+        // Queda registrada como Pendiente por 2 horas para recibir el pago
+        estadoInicial <- "PENDIENTE"
+        ESCRIBIR "Aviso: Reserva registrada como PENDIENTE. Dispone de 2 hs para abonar la seña mínima de $" + señaMinima
+    FIN SI
+
+    // 5. Crear registro en la base de datos
+    idReserva <- GuardarReserva(idCliente, idCancha, fecha, hora, precioCancha, montoSeña, estadoInicial)
+
+    // Si abonó seña al momento de reservar, registrar ingreso en caja
+    SI montoSeña > 0 ENTONCES
+        RegistrarMovimientoCaja(idReserva, montoSeña, "Seña Inicial")
+    FIN SI
+
+    ESCRIBIR "Reserva registrada con éxito. ID: " + idReserva + " | Estado: " + estadoInicial
+    RETORNAR Verdadero
+FIN PROCESO
+
+// ============================================================================
+// MÓDULO 3: CU-02 PROCESAR COBRO DE SEÑA (RF-03 | Doc 1.2, 2.2, 3.2)
+// ============================================================================
+PROCESO BuscarReservasPendientesPorDniOId (criterioBusqueda)
+    // Permite buscar reservas en estado PENDIENTE por DNI del cliente o ID de reserva (CU-02)
+    resultados <- ObtenerReservasPendientesPorCriterio(criterioBusqueda)
+    SI EstaVacia(resultados) ENTONCES
+        ESCRIBIR "Aviso: No se encontraron reservas pendientes para el criterio ingresado."
+    FIN SI
+    RETORNAR resultados
+FIN PROCESO
+
+PROCESO ProcesarCobroSeña (idReserva, montoAbonado, medioPago)
+    // 1. Buscar la reserva en la base de datos
+    reserva <- ObtenerReserva(idReserva)
+    SI reserva = NULO ENTONCES
+        ESCRIBIR "ERROR: No se encontró una reserva con ese ID."
+        RETORNAR Falso
+    FIN SI
+    SI reserva.estado <> "PENDIENTE" ENTONCES
+        ESCRIBIR "ERROR: La reserva no está pendiente de seña (Estado actual: " + reserva.estado + ")."
+        RETORNAR Falso
+    FIN SI
+
+    // 2. Validar que el pago cubra el 50% exigido
+    señaMinima <- reserva.montoTotal * 0.50
+    montoAcumulado <- reserva.montoSeña + montoAbonado
+    SI montoAcumulado >= señaMinima ENTONCES
+        // Actualizar estado a CONFIRMADA y registrar el ingreso en caja
+        ActualizarReserva(idReserva, "CONFIRMADA", montoAcumulado)
+        RegistrarMovimientoCaja(idReserva, montoAbonado, medioPago)
+        ESCRIBIR "Pago registrado con éxito. La reserva ID " + idReserva + " ahora está CONFIRMADA."
+        RETORNAR Verdadero
+    SINO
+        ESCRIBIR "ERROR: El monto abonado no alcanza el 50% mínimo requerido ($" + señaMinima + ")."
+        RETORNAR Falso
+    FIN SI
+FIN PROCESO
+
+// ============================================================================
+// MÓDULO 4: FINALIZACIÓN DE TURNO Y LIQUIDACIÓN DE SALDO (Doc 2.1, 2.2)
+// ============================================================================
+PROCESO FinalizarTurnoYLiquidarSaldo (idReserva, montoSaldoAbonado, medioPago)
+    // Transición: Confirmada -> Finalizada cuando el cliente asiste y liquida saldo (Doc 2.2)
+    reserva <- ObtenerReserva(idReserva)
+    SI reserva = NULO ENTONCES
+        ESCRIBIR "ERROR: No se encontró una reserva con ese ID."
+        RETORNAR Falso
+    FIN SI
+    SI reserva.estado <> "CONFIRMADA" ENTONCES
+        ESCRIBIR "ERROR: Solo pueden finalizarse reservas en estado CONFIRMADA (Estado actual: " + reserva.estado + ")."
+        RETORNAR Falso
+    FIN SI
+
+    saldoPendiente <- reserva.montoTotal - reserva.montoSeña
+    SI montoSaldoAbonado < saldoPendiente ENTONCES
+        ESCRIBIR "ERROR: El monto abonado ($" + montoSaldoAbonado + ") es menor al saldo pendiente ($" + saldoPendiente + ")."
+        RETORNAR Falso
+    FIN SI
+
+    // Registrar liquidación en caja y actualizar reserva a FINALIZADA
+    SI saldoPendiente > 0 ENTONCES
+        RegistrarMovimientoCaja(idReserva, saldoPendiente, medioPago + " (Saldo Final)")
+    FIN SI
+    ActualizarReserva(idReserva, "FINALIZADA", reserva.montoTotal)
+    ESCRIBIR "Turno finalizado con éxito. Saldo liquidado y reserva ID " + idReserva + " marcada como FINALIZADA."
+    RETORNAR Verdadero
+FIN PROCESO
+
+// ============================================================================
+// MÓDULO 5: CU-03 CANCELAR / LIBERAR TURNO (Doc 1.2, 2.2, 3.2)
+// ============================================================================
+PROCESO CancelarLiberarTurno (idReserva, fechaHoraActual)
+    // 1. Buscar la reserva activa
+    reserva <- ObtenerReserva(idReserva)
+    SI reserva = NULO O reserva.estado = "CANCELADA" O reserva.estado = "FINALIZADA" ENTONCES
+        ESCRIBIR "ERROR: La reserva no existe o ya no puede ser cancelada."
+        RETORNAR Falso
+    FIN SI
+
+    // 2. Verificar regla de anticipación de 24 horas (CU-03)
+    horasAnticipacion <- CalcularDiferenciaHoras(fechaHoraActual, reserva.fecha, reserva.horaInicio)
+    SI horasAnticipacion < 24 Y reserva.montoSeña > 0 ENTONCES
+        // Se aplica penalización: el complejo retiene la seña
+        ESCRIBIR "Aviso: Cancelación con menos de 24 hs. Se aplica penalización (retención de seña de $" + reserva.montoSeña + ")."
+    SINO
+        SI reserva.montoSeña > 0 ENTONCES
+            ESCRIBIR "Aviso: Cancelación en término. Corresponde reintegro de seña de $" + reserva.montoSeña
+        FIN SI
+    FIN SI
+
+    // 3. Actualizar estado a CANCELADA y liberar el horario en la grilla
+    ActualizarEstadoReserva(idReserva, "CANCELADA")
+    ESCRIBIR "Turno cancelado con éxito. La cancha vuelve a estar disponible en la grilla."
+    RETORNAR Verdadero
+FIN PROCESO
+
+// ============================================================================
+// MÓDULO 6: PROCESO AUTOMÁTICO DE EXPIRACIÓN DE RESERVAS (2 HS) (Doc 2.2, 3.2)
+// ============================================================================
+PROCESO VerificarExpiracionReservas (fechaHoraActual)
+    // Busca todas las reservas en estado PENDIENTE cuya creación supere las 2 horas
+    listaPendientes <- ObtenerReservasPendientesExpiradas(fechaHoraActual, 2)
+    PARA CADA reserva EN listaPendientes HACER
+        ActualizarEstadoReserva(reserva.idReserva, "CANCELADA")
+        ESCRIBIR "Sistema: Reserva ID " + reserva.idReserva + " cancelada automáticamente por vencimiento de plazo (2 hs)."
+    FIN PARA
+FIN PROCESO
+
+// ============================================================================
+// MÓDULO 7: INTERFAZ DE GRILLA HORARIA Y REPORTE DIARIO (RF-04 | Doc 3.1)
+// ============================================================================
+PROCESO MostrarGrillaHoraria (fechaSeleccionada, filtroTipoCancha)
+    // Panel Superior: Filtro por fecha y tipo de cancha (Fútbol 5 / Fútbol 7 / Todas)
+    canchasFiltradas <- ObtenerCanchasPorTipo(filtroTipoCancha)
+
+    // Matriz Central: Grilla horaria de 14:00 a 00:00 hs con codificación por colores
+    PARA CADA cancha EN canchasFiltradas HACER
+        señaRequerida <- cancha.precioHora * 0.50
+        ESCRIBIR "Cancha: " + cancha.nombre + " (" + cancha.tipoSintetico + ") | Tarifa: $" + cancha.precioHora + " | Seña 50%: $" + señaRequerida
+        PARA hora DESDE 14:00 HASTA 23:00 PASO 1 HORA HACER
+            reserva <- ObtenerReservaActivaPorCanchaFechaHora(cancha.idCancha, fechaSeleccionada, hora)
+            SI reserva = NULO ENTONCES
+                ESCRIBIR hora + " - " + (hora + 1) + " hs -> [VERDE: Libre]"
+            SINO SI reserva.estado = "PENDIENTE" ENTONCES
+                ESCRIBIR hora + " - " + (hora + 1) + " hs -> [AMARILLO: Pendiente de Seña] (ID: " + reserva.idReserva + ")"
+            SINO SI reserva.estado = "CONFIRMADA" ENTONCES
+                ESCRIBIR hora + " - " + (hora + 1) + " hs -> [ROJO: Confirmado] (ID: " + reserva.idReserva + ")"
+            SINO
+                ESCRIBIR hora + " - " + (hora + 1) + " hs -> [AZUL: Finalizada] (ID: " + reserva.idReserva + ")"
+            FIN SI
+        FIN PARA
+    FIN PARA
+FIN PROCESO
+
+PROCESO GenerarReporteDiarioCajaYAgenda (fechaReporte)
+    // RF-04: Recaudación diaria y lista de turnos ocupados por fecha
+    movimientos <- ObtenerMovimientosCajaPorFecha(fechaReporte)
+    totalRecaudado <- 0
+    PARA CADA mov EN movimientos HACER
+        totalRecaudado <- totalRecaudado + mov.monto
+        ESCRIBIR "Caja -> Reserva #" + mov.idReserva + " | $" + mov.monto + " | Medio: " + mov.medioPago
+    FIN PARA
+    ESCRIBIR "RECAUDACIÓN TOTAL DEL DÍA (" + fechaReporte + "): $" + totalRecaudado
+
+    turnosOcupados <- ObtenerTurnosOcupadosPorFecha(fechaReporte)
+    PARA CADA turno EN turnosOcupados HACER
+        ESCRIBIR "Agenda -> " + turno.horaInicio + " hs | Cancha ID: " + turno.idCancha + " | Cliente ID: " + turno.idCliente + " | Estado: " + turno.estado
+    FIN PARA
+FIN PROCESO
