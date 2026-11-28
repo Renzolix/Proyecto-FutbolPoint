@@ -858,6 +858,6 @@ public class FutbolPoint {
         ui.mostrarReporteDiario(hoy);
 
         // Descomenta la siguiente línea si deseas operar el menú interactivo por consola:
-        // ui.iniciarMenuInteractivo();
+         ui.iniciarMenuInteractivo();
     }
 }
