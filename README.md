@@ -209,5 +209,3 @@ Proyecto desarrollado por los integrantes de la **Comisión A — Taller de Tecn
 * **Aricoma**
 
 * **Jaime**
-
-* **Rinaldoni**
