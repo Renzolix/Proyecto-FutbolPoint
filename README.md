@@ -40,12 +40,12 @@ El código fuente implementa el **100 % de los requerimientos funcionales** y pr
 | ----- | ----- | ----- | 
 | **RF-01** | Validación de disponibilidad | Impide registrar dos reservas activas en la misma cancha, fecha y franja horaria (`14:00` a `00:00` hs). | 
 | **RF-02** | Gestión de clientes | Registro centralizado con validación de teléfono para notificaciones e identificación rápida de clientes recurrentes por DNI o ID. | 
-| **RF-03** | Cobro y validación de seña | Exige un pago mínimo equivalente al $50\%$ del valor de la cancha para confirmar el turno. | 
+| **RF-03** | Cobro y validación de seña | Exige un pago mínimo equivalente al $50% del valor de la cancha para confirmar el turno. | 
 | **RF-04** | Reporte diario de caja y agenda | Lista todos los ingresos registrados en caja y los turnos ocupados ordenados por horario para una fecha dada. | 
-| **CU-01** | Registrar Reserva de Cancha | Verifica disponibilidad, calcula la seña mínima ($50\%$), determina el estado inicial (`PENDIENTE` o `CONFIRMADA`) y registra ingresos en caja. | 
+| **CU-01** | Registrar Reserva de Cancha | Verifica disponibilidad, calcula la seña mínima (50%), determina el estado inicial (`PENDIENTE` o `CONFIRMADA`) y registra ingresos en caja. | 
 | **CU-02** | Procesar Cobro de Seña | Permite buscar reservas pendientes por DNI del cliente o ID de reserva, validar el monto acumulado y confirmar el turno. | 
-| **CU-03** | Cancelar / Liberar Turno | Libera la cancha en la grilla y evalúa si corresponde retención de seña por cancelación tardía ($< 24\text{ horas}$). | 
-| **Complementario** | Expiración automática | Cancela de oficio las reservas en estado `PENDIENTE` que superan las $2\text{ horas}$ sin abonar la seña mínima. | 
+| **CU-03** | Cancelar / Liberar Turno | Libera la cancha en la grilla y evalúa si corresponde retención de seña por cancelación tardía ($< 24 horas). | 
+| **Complementario** | Expiración automática | Cancela de oficio las reservas en estado `PENDIENTE` que superan las 2 horas sin abonar la seña mínima. | 
 | **Complementario** | Finalización de turno | Registra la liquidación del saldo restante cuando el cliente asiste y pasa la reserva a estado `FINALIZADA`. | 
 
 ##  Arquitectura del Software
@@ -133,15 +133,15 @@ stateDiagram-v2
 
 ##  Reglas de Negocio Implementadas
 
-* **Grilla Horaria y Codificación Visual:** Los turnos tienen una duración de $1\text{ hora}$ y se distribuyen entre las `14:00` y las `00:00` hs (último turno inicia a las `23:00` hs). Cada franja se visualiza con su estado:
+* **Grilla Horaria y Codificación Visual:** Los turnos tienen una duración de 1 hora y se distribuyen entre las `14:00` y las `00:00` hs (último turno inicia a las `23:00` hs). Cada franja se visualiza con su estado:
 
   * `[VERDE - Libre]`: Horario disponible para reservar.
 
-  * `[AMARILLO - Pendiente de Seña]`: Turno bloqueado temporalmente a la espera de completar el $50\%$ de seña.
+  * `[AMARILLO - Pendiente de Seña]`: Turno bloqueado temporalmente a la espera de completar el $50% de seña.
 
-  * `[ROJO - Confirmado]`: Turno asegurado con seña abonada ($\ge 50\%$).
+  * `[ROJO - Confirmado]`: Turno asegurado con seña abonada (50%).
 
-  * `[AZUL - Finalizada]`: Turno jugado y abonado en su totalidad ($100\%$).
+  * `[AZUL - Finalizada]`: Turno jugado y abonado en su totalidad ($100%).
 
 * **Cálculo Automático de Seña (**$\ge 50\%$**):** Al seleccionar una cancha, el sistema calcula automáticamente `precioHora * 0.50`. Si el cliente abona ese monto o más al reservar, el estado pasa directo a `CONFIRMADA`; si abona menos (o `$0`), queda en `PENDIENTE`.
 
@@ -151,7 +151,7 @@ stateDiagram-v2
 
   * Si la anticipación es menor a $24\text{ horas}$ y existe seña abonada, el sistema informa la **retención de la seña** en concepto de penalización.
 
-  * Si la anticipación es de $24\text{ horas}$ o más, informa que corresponde el **reintegro de la seña**.
+  * Si la anticipación es de 24 horas o más, informa que corresponde el **reintegro de la seña**.
 
 ##  Instalación, Compilación y Ejecución
 
